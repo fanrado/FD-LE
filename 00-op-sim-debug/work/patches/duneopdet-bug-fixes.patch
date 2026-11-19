@@ -1,0 +1,295 @@
+diff --git a/duneopdet/OpticalDetector/OpFlashFinderVerticalDrift.fcl b/duneopdet/OpticalDetector/OpFlashFinderVerticalDrift.fcl
+index 46e52f0..d85ad75 100644
+--- a/duneopdet/OpticalDetector/OpFlashFinderVerticalDrift.fcl
++++ b/duneopdet/OpticalDetector/OpFlashFinderVerticalDrift.fcl
+@@ -13,6 +13,7 @@ dunefdvd_opflash:
+    Cdyz:                 1500.0 # dist. criteria for neighbouring hits on cathode plane (cm)
+    CMdz:                 1500.0 # dist. criteria for neighbouring hits on cathode and membrane planes (cm)
+    MMdz:                 1500.0 # dist. criteria for neighbouring hits on membrane planes (cm) 
++   StoreHitIndices:      true   # false = legacy: flashes list OpHits by their time rank, i.e. the wrong OpHits
+ }
+ 
+ END_PROLOG
+diff --git a/duneopdet/OpticalDetector/OpFlashFinderVerticalDrift_module.cc b/duneopdet/OpticalDetector/OpFlashFinderVerticalDrift_module.cc
+index b4fe019..62bfa11 100644
+--- a/duneopdet/OpticalDetector/OpFlashFinderVerticalDrift_module.cc
++++ b/duneopdet/OpticalDetector/OpFlashFinderVerticalDrift_module.cc
+@@ -108,6 +108,7 @@ namespace opdet {
+     Double_t fCdyz;                       // distance criteria for position neighbouring hits according to the different combinations of sensor planes with hits
+     Double_t fCMdz;
+     Double_t fMMdz;
++    bool     fStoreHitIndices;            // store OpHit indices in the flash (else legacy: positions in the time-sorted list)
+ 
+ 
+   };
+@@ -157,6 +158,10 @@ namespace opdet {
+     fCdyz = pset.get< double >("Cdyz",400.0);
+     fCMdz = pset.get< double >("CMdz",450.0);
+     fMMdz = pset.get< double >("MMdz",450.0);
++    // getNeighbors returns positions in the time-sorted OpHit list (time ranks); a flash must hold
++    // OpHit indices. false reproduces the legacy flashes, which list the OpHits at those positions
++    // of the unsorted collection instead.
++    fStoreHitIndices = pset.get< bool >("StoreHitIndices", true);
+ 
+   }
+ 
+@@ -522,6 +527,9 @@ namespace opdet {
+            //std::cout << "Go: " << i << nb2.size() << std::endl;
+            N.insert( N.end(), nb2.begin(), nb2.end() );
+        }
++           // getNeighbors returns positions in the time-sorted list (time ranks), the
++           // flash must hold OpHit indices (ConstructFlash and the Assns use them so)
++           if (fStoreHitIndices) for (auto& r : N) r = sorted[r];
+            N.push_back(sorted[h]);
+            //std::cout << "N size:  " << N.size() << std::endl;         
+            HitsPerFlash.push_back(N);
+diff --git a/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl b/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
+index 23180bf..d2af86c 100644
+--- a/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
++++ b/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
+@@ -9,10 +9,12 @@ xarapuca_ar:
+   CrossTalk:         0.20
+   DivRecPerTrack:    true  # false = legacy: a PE at an existing DivRec time is credited to the first track there
+   DarkNoiseTimeInNs: true  # false = legacy: dark-count times in us stored as ns (all within a few us of t = 0)
++  BinomialQE:        true  # false = legacy: Poisson(QE*n) on top of PDFastSim's Poisson (PE variance too large)
++  DarkNoiseAllOpDets: false # true = dark noise also on OpDets without photons; set DarkNoiseRate in one instance only
+ }
+ 
+ xarapuca_ar_refl:                             @local::xarapuca_ar
+-xarapuca_ar_refl.InputTag:                    "PDFastSim:reflected"
++xarapuca_ar_refl.InputTag:                    "PDFastSimAr:Reflected"   # PDFastSim instance name has a capital R
+ xarapuca_ar_refl.Correction:                  0.5 # 50% ref. efficinecy
+ 
+ # See this link for sources of numbers:
+@@ -26,6 +28,10 @@ xarapuca_ar_xe10ppm.InputTag:                "PDFastSimAr"
+ xarapuca_ar_xe10ppm.Correction:              0.65
+ xarapuca_ar_xe10ppm.LateLightCorrection:     0.31
+ xarapuca_ar_xe10ppm.LateLightBoundary:       10   # ns
++# Late light is counted from the first photon on the OpDet of the whole event ("Event", legacy)
++# or of the same track ("Track"). With pile-up, "Event" treats all light of every interaction
++# after the first one on an OpDet, prompt included, as late.
++xarapuca_ar_xe10ppm.LateLightReference:      "Event"
+ 
+ # Early light already disabled at PDFastSim stage
+ # Correct down by 0.7 to account for remaining Ar late light
+@@ -35,7 +41,7 @@ xarapuca_xe_xe10ppm.Correction:              0.69
+ 
+ # Assume 25% reflection of Xe light off cathode (in VD)
+ xarapuca_xe_xe10ppm_refl:                    @local::xarapuca_xe_xe10ppm
+-xarapuca_xe_xe10ppm_refl.InputTag:           "PDFastSimXe:reflected"
++xarapuca_xe_xe10ppm_refl.InputTag:           "PDFastSimXe:Reflected"
+ xarapuca_xe_xe10ppm_refl.Correction:         0.175 # .25 * .70
+ 
+ # Tuned Xe-only X-ARAPUCAs are potentially 86% more efficient
+@@ -45,7 +51,7 @@ xarapuca_xetuned_xe10ppm.QuantumEfficiency:  0.056
+ 
+ # Assume 25% reflection of Xe light off cathode (in VD)
+ xarapuca_xetuned_xe10ppm_refl:               @local::xarapuca_xetuned_xe10ppm
+-xarapuca_xetuned_xe10ppm_refl.InputTag:      "PDFastSimXe:reflected"
++xarapuca_xetuned_xe10ppm_refl.InputTag:      "PDFastSimXe:Reflected"
+ xarapuca_xetuned_xe10ppm_refl.Correction:    0.175 # .25 * .70
+ 
+ #External volume config for VD
+diff --git a/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc b/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc
+index daa9475..99314db 100644
+--- a/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc
++++ b/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc
+@@ -54,11 +54,16 @@
+ #include "CLHEP/Random/RandExponential.h"
+ #include "CLHEP/Random/RandFlat.h"
+ #include "CLHEP/Random/RandPoissonQ.h"
++#include "CLHEP/Random/RandBinomial.h"
+ 
+ // C++ includes
+ 
+ #include <vector>
++#include <set>
+ #include <map>
++#include <string>
++#include <unordered_map>
++#include <algorithm>
+ #include <cmath>
+ #include <memory>
+ 
+@@ -88,11 +93,28 @@ namespace opdet {
+                                                         true };
+       fhicl::OptionalAtom<double> LateLightCorrection { Name("LateLightCorrection"), Comment("Adjust the amount of late light")};
+       fhicl::OptionalAtom<double> LateLightBoundary   { Name("LateLightBoundary"),   Comment("Boundary that defines late light (ns)") };
++      fhicl::Atom<std::string>    LateLightReference  { Name("LateLightReference"),
++                                                        Comment("Time that late light is counted from, on each OpDet: \"Event\" = first photon of the "
++                                                                "whole event (legacy; with pile-up every later interaction's light is late), "
++                                                                "\"Track\" = first photon of the same track"),
++                                                        "Event" };
+       fhicl::Atom<bool>           DarkNoiseTimeInNs   { Name("DarkNoiseTimeInNs"),
+                                                         Comment("Store dark-count times in ns, like the photon times. false reproduces the legacy "
+                                                                 "behaviour, which stores the us value as ns and puts every dark count within "
+                                                                 "a few us of t = 0. Default true."),
+                                                         true };
++      fhicl::Atom<bool>           BinomialQE          { Name("BinomialQE"),
++                                                        Comment("Detect each photon of an SDP with probability QE (binomial). false reproduces the "
++                                                                "legacy Poisson(QE*n), which on top of PDFastSim's own Poisson draw inflates the PE "
++                                                                "variance and allows more PE than photons. Default true."),
++                                                        true };
++      fhicl::Atom<bool>           DarkNoiseAllOpDets  { Name("DarkNoiseAllOpDets"),
++                                                        Comment("Also add dark noise to the OpDets that have no backtracker record in the input "
++                                                                "(no photon from this product). false reproduces the legacy behaviour: dark "
++                                                                "counts only on OpDets that saw light. Note that every SIPMOpSensorSim instance "
++                                                                "adds DarkNoiseRate on its own; to get the rate once per OpDet, set it in one "
++                                                                "instance and DarkNoiseRate: 0 in the others. Default false."),
++                                                        false };
+ 
+     };
+     using Parameters = art::EDProducer::Table<Config>;
+@@ -117,13 +139,17 @@ namespace opdet {
+     bool          fCorrectLateLight;    // Do we apply a late light correction?
+     double        fLateLightCorrection; // How much to correct the late light
+     double        fLateLightBoundary;   // What is the boundary which defines late light?
++    bool          fLateLightPerTrack;   // Is late light counted from each track's first photon (else the event's)?
+     bool          fDarkNoiseTimeInNs;   // Are dark-count times converted to ns (else legacy: us stored as ns)?
++    bool          fBinomialQE;          // Is detection binomial per photon (else legacy: Poisson on the mean)?
++    bool          fDarkNoiseAllOpDets;  // Is dark noise added to every OpDet of the geometry (else only to those with a BTR)?
+ 
+     // Random number engines
+     CLHEP::HepRandomEngine& fSIPMEngine;
+     CLHEP::RandExponential  fRandExponential;
+     CLHEP::RandFlat         fRandFlat;
+     CLHEP::RandPoissonQ     fRandPoissPhot;
++    CLHEP::RandBinomial     fRandBinomPhot;
+   
+     // Produce waveform on one of the optical detectors
+     // These cannot be const due to the random number generators
+@@ -167,6 +193,7 @@ namespace opdet {
+     , fRandExponential(fSIPMEngine)
+     , fRandFlat(fSIPMEngine)
+     , fRandPoissPhot(fSIPMEngine)
++    , fRandBinomPhot(fSIPMEngine)
+   {
+ 
+     // This module produces (infrastructure piece)
+@@ -231,8 +258,17 @@ namespace opdet {
+         << "Leave both out to not adjust late light.\n";
+     }
+ 
++    std::string const lateLightReference = config().LateLightReference();
++    if (lateLightReference != "Event" && lateLightReference != "Track") {
++      throw art::Exception(art::errors::Configuration)
++        << "LateLightReference: \"" << lateLightReference << "\"\n"
++        << "Must be \"Event\" or \"Track\".\n";
++    }
++    fLateLightPerTrack = (lateLightReference == "Track");
+     fDivRecPerTrack    = config().DivRecPerTrack();
+     fDarkNoiseTimeInNs = config().DarkNoiseTimeInNs();
++    fBinomialQE        = config().BinomialQE();
++    fDarkNoiseAllOpDets = config().DarkNoiseAllOpDets();
+ 
+     if (fCorrectLateLight && fLateLightCorrection*tempQE > LarProp->ScintPreScale())
+     {
+@@ -273,6 +309,20 @@ namespace opdet {
+       OpDetDivRecPtr->emplace_back(DivRecPlusNoise);
+     }
+ 
++    // PDFastSim writes a BTR only for an OpDet that detected a photon, so the
++    // loop above never sees the dark ones. A SiPM counts in the dark too.
++    if (fDarkNoiseAllOpDets && fDarkNoiseRate > 0.0) {
++      std::set<int> withBTR;
++      for (auto const& btr : *btr_handle) withBTR.insert(btr.OpDetNum());
++      unsigned int const nOpDets = art::ServiceHandle<geo::Geometry const>()->NOpDets();
++      for (unsigned int opDet = 0; opDet < nOpDets; ++opDet) {
++        if (withBTR.count(opDet)) continue;
++        auto DivRecDarkOnly = sim::OpDetDivRec(opDet);
++        AddDarkNoise(DivRecDarkOnly);
++        if (!DivRecDarkOnly.GetTimeChans().empty()) OpDetDivRecPtr->emplace_back(DivRecDarkOnly);
++      }
++    }
++
+     event.put(std::move(OpDetDivRecPtr));
+   }
+ 
+@@ -284,12 +334,24 @@ namespace opdet {
+     if (btr.timePDclockSDPsMap().size() == 0)
+       return;
+ 
+-    // Get the earliest time in the BTR
+-    double firstTime = btr.timePDclockSDPsMap()[0].first;
++    // Late light is light arriving more than fLateLightBoundary after a
++    // reference time on this OpDet. The BTR covers the whole event, so with
++    // pile-up the first photon of the event usually comes from an earlier
++    // interaction, and all light of the later ones, prompt included, counts
++    // as late. Per track, each track's light is counted from that track's
++    // first photon: tracks of one interaction start within ns of each other,
++    // and delayed processes (captures, decays) get their own reference.
++    double firstTime = 0.;
++    std::unordered_map<int, double> firstTimeOfTrack;
+     if (fCorrectLateLight) {
+-      for (auto time_sdps : btr.timePDclockSDPsMap()) {
+-        double time = btr.timePDclockSDPsMap()[0].first;
++      firstTime = btr.timePDclockSDPsMap()[0].first;
++      for (auto const& [time, sdps]: btr.timePDclockSDPsMap()) {
+         if (time < firstTime) firstTime = time;
++        if (!fLateLightPerTrack) continue;
++        for (auto const& sdp : sdps) {
++          auto const [it, inserted] = firstTimeOfTrack.try_emplace(sdp.trackID, time);
++          if (!inserted && time < it->second) it->second = time;
++        }
+       }
+     }
+ 
+@@ -297,7 +359,7 @@ namespace opdet {
+     for (auto const& [time, sdps]: btr.timePDclockSDPsMap()) {
+ 
+       double lateScale = 1.;
+-      if (fCorrectLateLight) {
++      if (fCorrectLateLight && !fLateLightPerTrack) {
+         if (time > firstTime + fLateLightBoundary)
+           lateScale = fLateLightCorrection;
+       }
+@@ -305,8 +367,21 @@ namespace opdet {
+       // Loop through SDPs
+       for(auto const& sdp : sdps) {
+ 
+-        // Reduce true photons by QE, poisson-fluctuate
+-        int nphot = fRandPoissPhot.fire(fQE * (double)sdp.numPhotons * lateScale);
++        if (fCorrectLateLight && fLateLightPerTrack)
++          lateScale = (time > firstTimeOfTrack.at(sdp.trackID) + fLateLightBoundary) ? fLateLightCorrection : 1.;
++
++        // Reduce true photons by QE. sdp.numPhotons is already a Poisson draw
++        // (PDFastSim), so each photon is detected with probability QE; a second
++        // Poisson draw on the mean would give Var/mean of the PE = 1 instead of
++        // 1-QE at a fixed photon count (1+QE instead of 1 over events).
++        int nphot = 0;
++        if (fBinomialQE) {
++          double const p = std::min(1., fQE * lateScale);
++          if (sdp.numPhotons > 0)
++            nphot = static_cast<int>(fRandBinomPhot.fire(sdp.numPhotons, p));
++        }
++        else
++          nphot = fRandPoissPhot.fire(fQE * (double)sdp.numPhotons * lateScale);
+ 
+         // For each true photon detected
+         for(int truePh=0; truePh<nphot; ++truePh) {
+diff --git a/duneopdet/OpticalDetector/opticaldetectormodules_dune.fcl b/duneopdet/OpticalDetector/opticaldetectormodules_dune.fcl
+index 3a963ad..9499889 100644
+--- a/duneopdet/OpticalDetector/opticaldetectormodules_dune.fcl
++++ b/duneopdet/OpticalDetector/opticaldetectormodules_dune.fcl
+@@ -269,6 +269,7 @@ protodunevd_opflash:
+    Cdyz:                 1500.0 # dist. criteria for neighbouring hits on cathode plane (cm)
+    CMdz:                 1500.0 # dist. criteria for neighbouring hits on cathode and membrane planes (cm)
+    MMdz:                 1500.0 # dist. criteria for neighbouring hits on membrane planes (cm)
++   StoreHitIndices:      true   # false = legacy: flashes list OpHits by their time rank, i.e. the wrong OpHits
+ }
+ 
+ dunefd_opdigiana:
+diff --git a/duneopdet/PhotonPropagation/PDFastSim_dune.fcl b/duneopdet/PhotonPropagation/PDFastSim_dune.fcl
+index 16101cb..344952e 100644
+--- a/duneopdet/PhotonPropagation/PDFastSim_dune.fcl
++++ b/duneopdet/PhotonPropagation/PDFastSim_dune.fcl
+@@ -155,8 +155,7 @@ dunevd_pdfastsim_pvs_xe_external:          	     @local::dunevd_pdfastsim_pvs_ar
+ dunevd_pdfastsim_pvs_xe_external.DoFastComponent:    false 
+ dunevd_pdfastsim_pvs_xe_external.ScintTimeTool:      @local::ScintTimeXeDoping10ppm
+ dunevd_pdfastsim_pvs_xe_external.GeoPropTimeOnly:    true  
+-#dunevd_pdfastsim_pvs_xe_external.VUVTiming:          @local::dunevd_xe_timing_geo #not working, see the following comment 
+-# need to modify larsim/PhotonPropagation/PDFastSimPVS_module.cc to allow use xenon doping timing @local::dunevd_xe_timing_geo
++dunevd_pdfastsim_pvs_xe_external.VUVTiming:          @local::dunevd_xe_timing_geo   # xenon light speed, as in the active volume (dunevd_pdfastsim_par_xe)
+ 
+ #############
+ # ProtoDUNE #
