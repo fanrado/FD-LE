@@ -19,8 +19,12 @@
 #   $DATA_DIR/eval/run/<config>/<s>/evt<i>/stages_<config>.txt  ("on B C D ...") and the exact fcl lines in the
 #   det/detsim.fcl, reco/reco.fcl, g4/g4a.fcl, g4/g4b.fcl of its cache directories (paths in the same file).
 #
-#   Some bugs need no patch: the parameter exists in the stock code and only its value is wrong (N4, N7.1, N7.2, F,
-#   N5).  For those the switch is the corrected value itself.
+#   Some bugs need no patch: the parameter exists in the stock code and only its value is wrong (N4, N7.1, F, N5).
+#   For those the switch is the corrected value itself.  N7.2 is also an fcl value, but its fix is in the patch
+#   (duneopdet-bug-fixes.patch), so the switch writes the legacy value when off.
+#
+#   The patches (patches/series) are grouped: fixed upstream by James Shen (B, D, E, N3), fixed here (C, N1, N2, A,
+#   N7.2, N7.3), not bugs (N6), analysis module (N7.6).
 #
 # HOW TO CHANGE THEM
 #
@@ -41,6 +45,11 @@ G4_IDS="N4 N71 N72"
 DET_IDS="B C D E N1 N2 N3 N6"
 RECO_IDS="F N5 A"
 ALL_IDS="$G4_IDS $DET_IDS $RECO_IDS"
+
+# Switches that "all" leaves OFF (all, all-X and set_all_fixes true never turn them on; none+X still can):
+#   N71, N6   not bugs (docs/bugN7.md section 4, docs/bugN6.md)
+#   N5        waiting for expert input on SPEArea/SPEShift (docs/bugN5.md)
+NOT_IN_ALL_IDS="N71 N6 N5"
 
 SIPM_MODULES="sipmAr10ppm sipmXe10ppm sipmAr10ppmExt sipmXe10ppmExt"     # the 4 SIPMOpSensorSim instances of FD-VD
 
@@ -79,16 +88,18 @@ EOF
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-# Bug N7.1 (id N71) -- argon light stops at 10 m
+# N7.1 (id N71) -- argon light stops at 10 m: NOT A BUG, not in "all"
 # ----------------------------------------------------------------------------------------------------------------------
-#   bug      PDFastSimAr does not deliver argon light to photon detectors more than 10 m from the energy deposit.
-#   effect   +1.5% argon photons when fixed
+#   question PDFastSimAr does not deliver argon light to photon detectors more than 10 m from the energy deposit.
+#   verdict  intended: an argon photon reaches 10 m unscattered and unabsorbed with chance e^(-d/L) = 0.0024%
+#            (L = 94 cm from L_R = 98.6 cm and L_abs = 2000 cm, larproperties.fcl); kept as a switch only
+#   effect   +1.5% argon photons when on
 #   stage    g4  (module PDFastSimAr)
 #   patch    none: the parameter exists, its value is the fix
 #   switch   VUVHits.MaxPDDistance           1000 (bug)  ->  2500 (fixed)   [cm]
 #   page     docs/bugN7.md, section 4
 
-FIX_N71=${FIX_N71:-true}
+FIX_N71=${FIX_N71:-false}
 
 TITLE_N71="argon light not delivered beyond 10 m"
 STAGE_N71=g4
@@ -107,24 +118,29 @@ EOF
 # ----------------------------------------------------------------------------------------------------------------------
 # Bug N7.2 (id N72) -- buffer xenon light at the argon speed
 # ----------------------------------------------------------------------------------------------------------------------
-#   bug      the xenon light from outside the field cage uses the argon timing parameterisation: ~13 ns late.
-#   effect   invisible at the waveform level
+#   bug      the xenon light from outside the field cage (PDFastSimXeExternal) uses the argon VUV timing
+#            parameterisation (group velocity 13.5 cm/ns) instead of the xenon one used in the active volume
+#            (dunevd_xe_timing_geo, vuv_vgroup_mean 23.99 cm/ns): over 25 m it arrives 185 ns instead of 104 ns
+#            after emission (81 ns late)
+#   effect   no measurable change in OpHit PE; fixed for a consistent xenon light propagation inside and outside
+#            the active volume (may matter for Q-L matching)
 #   stage    g4  (module PDFastSimXeExternal, Geant4 stage 2)
-#   patch    none: the parameter exists, its value is the fix
-#   switch   VUVTiming                       (stock argon table, no line written)  ->  @local::dunevd_xe_timing_geo
+#   patch    duneopdet-bug-fixes.patch: uncomments dunevd_pdfastsim_pvs_xe_external.VUVTiming in PDFastSim_dune.fcl
+#   switch   VUVTiming    @local::dunevd_vuv_timing_parameterization (bug)  ->  @local::dunevd_xe_timing_geo (fixed)
 #   page     docs/bugN7.md, section 5
 
 FIX_N72=${FIX_N72:-true}
 
-TITLE_N72="buffer xenon light uses the argon timing (13 ns late)"
+TITLE_N72="buffer xenon light at the argon speed"
 STAGE_N72=g4
-PATCH_N72="(none, fcl value)"
+PATCH_N72="duneopdet-bug-fixes.patch"
 
 fcl_N72() {
-  [ "$FIX_N72" = true ] || return 0          # off: keep the stock value, write nothing
+  local timing=dunevd_vuv_timing_parameterization
+  [ "$FIX_N72" = true ] && timing=dunevd_xe_timing_geo
 
   cat <<EOF
-physics.producers.PDFastSimXeExternal.VUVTiming: @local::dunevd_xe_timing_geo
+physics.producers.PDFastSimXeExternal.VUVTiming: @local::$timing
 EOF
 }
 
@@ -140,7 +156,7 @@ EOF
 #   bug      when light piles up, the digitizer's readout ranges overlap and the same samples are stored twice.
 #   effect   mixed events: 16% of stored samples stored twice -> 0
 #   stage    det  (module opdigi10ppm = WaveformDigitizerSim)
-#   patch    duneopdet-light-sim-fixes.patch
+#   patch    duneopdet-fixed-upstream.patch (also fixed by James Shen upstream)
 #   switch   MergeOverlappingRanges          false (bug)  ->  true (fixed)
 #   page     docs/bugB.md
 
@@ -148,7 +164,7 @@ FIX_B=${FIX_B:-true}
 
 TITLE_B="pulses stored twice when light piles up"
 STAGE_B=det
-PATCH_B="duneopdet-light-sim-fixes.patch"
+PATCH_B="duneopdet-fixed-upstream.patch"
 
 fcl_B() {
   cat <<EOF
@@ -164,7 +180,7 @@ EOF
 #            event on that detector, not of the same particle: with pile-up, the neutrino's prompt light is dimmed.
 #   effect   mixed events: neutrino argon PE 270 -> 431
 #   stage    det  (modules sipmAr10ppm, sipmAr10ppmExt = SIPMOpSensorSim, argon light only)
-#   patch    duneopdet-light-sim-fixes.patch
+#   patch    duneopdet-bug-fixes.patch
 #   switch   LateLightReference              "Event" (bug)  ->  "Track" (fixed)
 #   page     docs/bugC.md
 
@@ -172,7 +188,7 @@ FIX_C=${FIX_C:-true}
 
 TITLE_C="late-light clock starts at the first photon of the event"
 STAGE_C=det
-PATCH_C="duneopdet-light-sim-fixes.patch"
+PATCH_C="duneopdet-bug-fixes.patch"
 
 fcl_C() {
   local reference=Event
@@ -191,7 +207,7 @@ EOF
 #   bug      dark-count times are drawn in us but stored as ns, so all of them fall within a few us of t = 0.
 #   effect   245 dark PE within 5 us of the neutrino -> 0
 #   stage    det  (the 4 SIPMOpSensorSim modules)
-#   patch    duneopdet-light-sim-fixes.patch
+#   patch    duneopdet-fixed-upstream.patch (also fixed by James Shen upstream)
 #   switch   DarkNoiseTimeInNs               false (bug)  ->  true (fixed)
 #   page     docs/bugD.md
 
@@ -199,7 +215,7 @@ FIX_D=${FIX_D:-true}
 
 TITLE_D="dark-count times in us stored as ns"
 STAGE_D=det
-PATCH_D="duneopdet-light-sim-fixes.patch"
+PATCH_D="duneopdet-fixed-upstream.patch"
 
 fcl_D() {
   local module
@@ -216,7 +232,7 @@ fcl_D() {
 #            around (unsigned integer): time ~3e17 us, and samples read from outside the waveform.
 #   effect   28 such snippets, OpHits of 2,790 PE at that time -> 0
 #   stage    det  (module opdigi10ppm = WaveformDigitizerSim)
-#   patch    duneopdet-snippet-clamp-switch.patch  (the clamp itself is in duneopdet-light-sim-fixes.patch)
+#   patch    duneopdet-fixed-upstream.patch (also fixed by James Shen upstream)
 #   switch   ClampSnippetStart               false (bug)  ->  true (fixed)
 #   page     docs/bugE.md
 
@@ -224,7 +240,7 @@ FIX_E=${FIX_E:-true}
 
 TITLE_E="snippet start wraps around: 9,352 years, fake OpHits"
 STAGE_E=det
-PATCH_E="duneopdet-snippet-clamp-switch.patch"
+PATCH_E="duneopdet-fixed-upstream.patch"
 
 fcl_E() {
   cat <<EOF
@@ -240,7 +256,7 @@ EOF
 #            the PE count fluctuates too much.  Fixed: Binomial(n, QE).
 #   effect   probability of 0 PE for 1 photon: 68.9% -> 62.7%
 #   stage    det  (the 4 SIPMOpSensorSim modules)
-#   patch    duneopdet-light-sim-fixes.patch
+#   patch    duneopdet-bug-fixes.patch
 #   switch   BinomialQE                      false (bug)  ->  true (fixed)
 #   note     changes the number of random draws: later PE are drawn differently (same statistics, not bit for bit)
 #   page     docs/bugN1.md
@@ -249,7 +265,7 @@ FIX_N1=${FIX_N1:-true}
 
 TITLE_N1="detection randomized twice (Poisson on Poisson)"
 STAGE_N1=det
-PATCH_N1="duneopdet-light-sim-fixes.patch"
+PATCH_N1="duneopdet-bug-fixes.patch"
 
 fcl_N1() {
   local module
@@ -266,7 +282,7 @@ fcl_N1() {
 #            counts are missing on dark detectors and counted up to 4 times on lit ones.
 #   effect   mixed events: 239 -> 49 dark PE
 #   stage    det  (the 4 SIPMOpSensorSim modules)
-#   patch    duneopdet-darknoise-allopdets.patch
+#   patch    duneopdet-bug-fixes.patch
 #   switch   off (bug):  DarkNoiseAllOpDets false in all 4 modules (the stock 10 Hz rate in each)
 #            on (fixed): DarkNoiseAllOpDets true in sipmXe10ppm only, DarkNoiseRate 0 in the other 3
 #   note     changes the number of random draws (as N1)
@@ -276,7 +292,7 @@ FIX_N2=${FIX_N2:-true}
 
 TITLE_N2="dark counts only on lit detectors, up to 4 times"
 STAGE_N2=det
-PATCH_N2="duneopdet-darknoise-allopdets.patch"
+PATCH_N2="duneopdet-bug-fixes.patch"
 
 fcl_N2() {
   local module
@@ -300,7 +316,7 @@ fcl_N2() {
 #   bug      sim::OpDetDivRec::AddPhoton credits a PE to the first particle already recorded at that time.
 #   effect   waveforms identical; the truth record gets 1,605 more rows, each on the right particle
 #   stage    det  (the 4 SIPMOpSensorSim modules)
-#   patch    dunecore-opdetdivrec.patch  +  duneopdet-divrec-pertrack.patch   (both needed)
+#   patch    dunecore-fixed-upstream.patch  +  duneopdet-fixed-upstream.patch   (both needed; also fixed by James Shen upstream)
 #   switch   DivRecPerTrack                  false (bug)  ->  true (fixed)
 #   page     docs/bugN3.md
 
@@ -308,7 +324,7 @@ FIX_N3=${FIX_N3:-true}
 
 TITLE_N3="PE credited to the wrong particle (truth only)"
 STAGE_N3=det
-PATCH_N3="dunecore-opdetdivrec.patch + duneopdet-divrec-pertrack.patch"
+PATCH_N3="dunecore-fixed-upstream.patch + duneopdet-fixed-upstream.patch"
 
 fcl_N3() {
   local module
@@ -319,22 +335,22 @@ fcl_N3() {
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-# Bug N6 -- consecutive snippets repeat a few samples
+# N6 -- consecutive snippets repeat a few samples: NOT A BUG, not in "all"
 # ----------------------------------------------------------------------------------------------------------------------
-#   bug      a trigger shortly after a snippet closed starts its pre-trigger inside that snippet: up to 20 samples
+#   question a trigger shortly after a snippet closed starts its pre-trigger inside that snippet: up to 20 samples
 #            are stored twice.
 #   effect   0.08% of samples -> 0
 #   stage    det  (module opdigi10ppm = WaveformDigitizerSim)
-#   patch    duneopdet-snippet-overlap.patch
+#   patch    duneopdet-not-bugs.patch
 #   switch   SnippetStartAfterPrevious       false (bug)  ->  true (fixed)
 #   note     optional: the real DAPHNE behaviour is not known, so the patch's default is false
 #   page     docs/bugN6.md
 
-FIX_N6=${FIX_N6:-true}
+FIX_N6=${FIX_N6:-false}
 
 TITLE_N6="consecutive snippets repeat up to 20 samples"
 STAGE_N6=det
-PATCH_N6="duneopdet-snippet-overlap.patch"
+PATCH_N6="duneopdet-not-bugs.patch"
 
 fcl_N6() {
   cat <<EOF
@@ -380,7 +396,7 @@ EOF
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-# Bug N5 -- every OpHit gets extra PE
+# N5 -- every OpHit gets extra PE: waiting for expert input, not in "all"
 # ----------------------------------------------------------------------------------------------------------------------
 #   bug      the OpHit PE calibration (area of one PE, and the shift) does not match the simulated pulse.
 #   effect   OpHit PE +6.6% -> 0
@@ -392,7 +408,7 @@ EOF
 #            section 5) nor for 30 (not measured yet), so N5 changes SPEArea only.
 #   page     docs/bugN5.md
 
-FIX_N5=${FIX_N5:-true}
+FIX_N5=${FIX_N5:-false}
 
 TITLE_N5="OpHit PE calibration too high"
 STAGE_N5=reco
@@ -418,7 +434,7 @@ EOF
 #            indices, so each flash points to the wrong OpHits.
 #   effect   flashes spanning > 100 us: 100% -> 0%; neutrino flash PE (6 events) 868 -> 1687
 #   stage    reco  (module opflash10ppm = OpFlashFinderVerticalDrift)
-#   patch    duneopdet-opflash-index.patch
+#   patch    duneopdet-bug-fixes.patch
 #   switch   StoreHitIndices                 false (bug)  ->  true (fixed)
 #   page     docs/bugA.md
 
@@ -426,7 +442,7 @@ FIX_A=${FIX_A:-true}
 
 TITLE_A="flashes made of the wrong OpHits"
 STAGE_A=reco
-PATCH_A="duneopdet-opflash-index.patch"
+PATCH_A="duneopdet-bug-fixes.patch"
 
 fcl_A() {
   cat <<EOF
@@ -445,8 +461,10 @@ EOF
 #   page     docs/bugN7.md, section 9
 #
 # No output change, so no switch:
-#   duneopdet-fcl-cosmetic.patch    an instance name no job uses (N7 item 3), comments (N7 item 5, N1), Pedestal
-#   the GetFracs || -> && of dunecore-opdetdivrec.patch: functions nothing calls (docs/bugN3.md section 7)
+#   N7.3 (duneopdet-bug-fixes.patch)   "Reflected" instance names in SIPMOpSensorSim.fcl: the *_refl tables are not
+#                                      instantiated in FD-VD (DoReflectedLight false), so every run has it and none
+#                                      changes; the Pedestal comment (duneopdet-not-bugs.patch)
+#   the GetFracs || -> && of dunecore-fixed-upstream.patch: functions nothing calls (docs/bugN3.md section 7)
 
 
 # ======================================================================================================================
@@ -471,11 +489,14 @@ check_fixes() {
   done
 }
 
-# set_all_fixes <true|false>
+# set_all_fixes <true|false>     true leaves the NOT_IN_ALL_IDS off
 set_all_fixes() {
   local id
   for id in $ALL_IDS; do
     printf -v FIX_$id '%s' "$1"
+  done
+  for id in $NOT_IN_ALL_IDS; do
+    printf -v FIX_$id '%s' false
   done
 }
 
