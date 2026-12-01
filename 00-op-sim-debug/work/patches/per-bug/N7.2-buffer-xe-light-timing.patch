@@ -1,0 +1,14 @@
+diff --git a/duneopdet/PhotonPropagation/PDFastSim_dune.fcl b/duneopdet/PhotonPropagation/PDFastSim_dune.fcl
+index 16101cb..344952e 100644
+--- a/duneopdet/PhotonPropagation/PDFastSim_dune.fcl
++++ b/duneopdet/PhotonPropagation/PDFastSim_dune.fcl
+@@ -155,8 +155,7 @@ dunevd_pdfastsim_pvs_xe_external:          	     @local::dunevd_pdfastsim_pvs_ar
+ dunevd_pdfastsim_pvs_xe_external.DoFastComponent:    false 
+ dunevd_pdfastsim_pvs_xe_external.ScintTimeTool:      @local::ScintTimeXeDoping10ppm
+ dunevd_pdfastsim_pvs_xe_external.GeoPropTimeOnly:    true  
+-#dunevd_pdfastsim_pvs_xe_external.VUVTiming:          @local::dunevd_xe_timing_geo #not working, see the following comment 
+-# need to modify larsim/PhotonPropagation/PDFastSimPVS_module.cc to allow use xenon doping timing @local::dunevd_xe_timing_geo
++dunevd_pdfastsim_pvs_xe_external.VUVTiming:          @local::dunevd_xe_timing_geo   # xenon light speed, as in the active volume (dunevd_pdfastsim_par_xe)
+ 
+ #############
+ # ProtoDUNE #
