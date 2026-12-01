@@ -1,0 +1,75 @@
+diff --git a/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl b/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
+index 08aa820..e328fa0 100644
+--- a/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
++++ b/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
+@@ -6,6 +6,7 @@ xarapuca_ar:
+   InputTag:          "PDFastSim"
+   QuantumEfficiency: 0.030 # 3% X-ARAPUCA efficiency
+   DarkNoiseRate:     10.0 # Hz
++  DarkNoiseAllOpDets: false # true = dark noise also on OpDets without photons; set DarkNoiseRate in one instance only
+   CrossTalk:         0.20
+ }
+ 
+diff --git a/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc b/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc
+index 197123e..f83a8cc 100644
+--- a/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc
++++ b/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc
+@@ -58,6 +58,7 @@
+ // C++ includes
+ 
+ #include <vector>
++#include <set>
+ #include <map>
+ #include <cmath>
+ #include <memory>
+@@ -78,6 +79,13 @@ namespace opdet {
+       fhicl::Atom<art::InputTag>  InputTag            { Name("InputTag"),            Comment("Input tag for OpDetBacktrackerRecords") };
+       fhicl::Atom<double>         QuantumEfficiency   { Name("QuantumEfficiency"),   Comment("Probabilityof recording a photon") };
+       fhicl::Atom<double>         DarkNoiseRate       { Name("DarkNoiseRate"),       Comment("Rate in Hz") };
++      fhicl::Atom<bool>           DarkNoiseAllOpDets  { Name("DarkNoiseAllOpDets"),
++                                                        Comment("Also add dark noise to the OpDets that have no backtracker record in the input "
++                                                                "(no photon from this product). false reproduces the legacy behaviour: dark "
++                                                                "counts only on OpDets that saw light. Note that every SIPMOpSensorSim instance "
++                                                                "adds DarkNoiseRate on its own; to get the rate once per OpDet, set it in one "
++                                                                "instance and DarkNoiseRate: 0 in the others. Default false."),
++                                                        false };
+       fhicl::Atom<double>         CrossTalk           { Name("CrossTalk"),           Comment("Cross talk (1->2 PE) probability") };
+       fhicl::Atom<double>         Correction          { Name("Correction"),          Comment("Adjust the amount of total light. Kept seprate from QE for clarity."), 1};
+       fhicl::OptionalAtom<double> LateLightCorrection { Name("LateLightCorrection"), Comment("Adjust the amount of late light")};
+@@ -97,6 +105,7 @@ namespace opdet {
+     double        fQE;
+     double        fDarkNoiseRate;	      // In Hz
+     double        fCrossTalk;           // Probability of SiPM producing 2 PE signal
++    bool          fDarkNoiseAllOpDets;  // Is dark noise added to every OpDet of the geometry (else only to those with a BTR)?
+ 
+     double        fTimeBegin;           // Earliest and latest possible times for reading out data
+     double        fTimeEnd;             // Used for defining the dark noise range
+@@ -201,6 +210,7 @@ namespace opdet {
+ 
+     // Set time ranges if needed for dark noise
+     if (fDarkNoiseRate > 0) SetBeginEndTimes();
++    fDarkNoiseAllOpDets = config().DarkNoiseAllOpDets();
+ 
+     // Check for optional parameters for adjusting late light.
+     // Apply adjustments if both are given.
+@@ -254,6 +264,20 @@ namespace opdet {
+       OpDetDivRecPtr->emplace_back(DivRecPlusNoise);
+     }
+ 
++    // PDFastSim writes a BTR only for an OpDet that detected a photon, so the
++    // loop above never sees the dark ones. A SiPM counts in the dark too.
++    if (fDarkNoiseAllOpDets && fDarkNoiseRate > 0.0) {
++      std::set<int> withBTR;
++      for (auto const& btr : *btr_handle) withBTR.insert(btr.OpDetNum());
++      unsigned int const nOpDets = art::ServiceHandle<geo::Geometry const>()->NOpDets();
++      for (unsigned int opDet = 0; opDet < nOpDets; ++opDet) {
++        if (withBTR.count(opDet)) continue;
++        auto DivRecDarkOnly = sim::OpDetDivRec(opDet);
++        AddDarkNoise(DivRecDarkOnly);
++        if (!DivRecDarkOnly.GetTimeChans().empty()) OpDetDivRecPtr->emplace_back(DivRecDarkOnly);
++      }
++    }
++
+     event.put(std::move(OpDetDivRecPtr));
+   }
+ 
