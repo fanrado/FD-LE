@@ -1,0 +1,15 @@
+diff --git a/duneopdet/OpticalDetector/opticaldetectormodules_dune.fcl b/duneopdet/OpticalDetector/opticaldetectormodules_dune.fcl
+index c4c46f9..1436da0 100644
+--- a/duneopdet/OpticalDetector/opticaldetectormodules_dune.fcl
++++ b/duneopdet/OpticalDetector/opticaldetectormodules_dune.fcl
+@@ -172,6 +172,10 @@ dunefdvd_ophit.InputModule: opdigi10ppm
+ dunefdvd_ophit.HitAlgoPset.ADCThreshold: 15
+ dunefdvd_ophit.SPEArea: 130
+ dunefdvd_ophit.HitAlgoPset.Pedestal: 500
++# Pulses narrower than MinWidth are rejected as noise. The FD-VD single-PE pulse (standard_vddaphne) stays above
++# pedestal + 1 ADC for PeakTime + BackTime x ln(10 ADC / 1 ADC) = 0.028 + 0.200 x 2.30 = 0.49 us = 30 samples of 16 ns;
++# the default 60 samples (0.96 us) needs about 11 PE arriving together, so smaller pulses give no OpHit.
++dunefdvd_ophit.HitAlgoPset.MinWidth: 30
+ 
+ dunefd_opflash:                 @local::standard_opflash
+ dunefd_opflash.FlashThreshold:  3.5
