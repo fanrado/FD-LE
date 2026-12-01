@@ -1,0 +1,31 @@
+diff --git a/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl b/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
+index 08aa820..f36cec7 100644
+--- a/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
++++ b/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
+@@ -10,7 +10,7 @@ xarapuca_ar:
+ }
+ 
+ xarapuca_ar_refl:                             @local::xarapuca_ar
+-xarapuca_ar_refl.InputTag:                    "PDFastSim:reflected"
++xarapuca_ar_refl.InputTag:                    "PDFastSimAr:Reflected"   # PDFastSim instance name has a capital R
+ xarapuca_ar_refl.Correction:                  0.5 # 50% ref. efficinecy
+ 
+ # See this link for sources of numbers:
+@@ -33,7 +33,7 @@ xarapuca_xe_xe10ppm.Correction:              0.69
+ 
+ # Assume 25% reflection of Xe light off cathode (in VD)
+ xarapuca_xe_xe10ppm_refl:                    @local::xarapuca_xe_xe10ppm
+-xarapuca_xe_xe10ppm_refl.InputTag:           "PDFastSimXe:reflected"
++xarapuca_xe_xe10ppm_refl.InputTag:           "PDFastSimXe:Reflected"
+ xarapuca_xe_xe10ppm_refl.Correction:         0.175 # .25 * .70
+ 
+ # Tuned Xe-only X-ARAPUCAs are potentially 86% more efficient
+@@ -43,7 +43,7 @@ xarapuca_xetuned_xe10ppm.QuantumEfficiency:  0.056
+ 
+ # Assume 25% reflection of Xe light off cathode (in VD)
+ xarapuca_xetuned_xe10ppm_refl:               @local::xarapuca_xetuned_xe10ppm
+-xarapuca_xetuned_xe10ppm_refl.InputTag:      "PDFastSimXe:reflected"
++xarapuca_xetuned_xe10ppm_refl.InputTag:      "PDFastSimXe:Reflected"
+ xarapuca_xetuned_xe10ppm_refl.Correction:    0.175 # .25 * .70
+ 
+ #External volume config for VD
