@@ -29,7 +29,7 @@ Example: an electron gives 40 photons on one OpDet → 8.77 PE on average. Add o
 
 **How to reproduce** (mixed event):
 - per OpDet, compare the first time of the `PDFastSimAr` BTR with the first time of the MARLEY tracks;
-- e.g. our mixed event 4, OpDet 178: first photon at −4242.1 µs, from an Ar-39 decay;
+- e.g. one mixed event, OpDet 178: first photon at −4242.1 µs, from an Ar-39 decay;
 - MARLEY argon PE (`sipmAr10ppm` DivRec) / MARLEY argon photons (BTR) = 0.136, the "every photon is late" value.
 
 **The fix.** `LateLightReference`:

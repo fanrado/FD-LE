@@ -29,7 +29,7 @@
 **How to reproduce.**
 - Rerun reco on a detsim file with `physics.producers.ophit10ppm.HitAlgoPset.MinWidth: 30`.
 - Compare the OpHit PE with the true PE (`OpDetDivRec`).
-- Example: our solar-only event 5, OpDet 149: 13 true PE, no OpHit with 60.
+- Example, one solar-only event: OpDet 149 receives 13 PE, no OpHit with 60.
 
 **The fix.** `dunefdvd_ophit.HitAlgoPset.MinWidth: 30`, the single-PE width.
 
@@ -53,7 +53,7 @@
 - Before and after: the same detsim output, only reco rerun.
 - Other fixes on:
   - 20 + 5 events: digitizer fixes (#148) and binomial detection;
-  - 30 + 30 events: all the other fixes of our study.
+  - 30 + 30 events: also late light per track, dark noise on every OpDet, argon decay 502.23 ns, buffer xenon timing, flash finder index fix (#157).
 
 | Events | MinWidth 60 → 30 |
 |---|---|

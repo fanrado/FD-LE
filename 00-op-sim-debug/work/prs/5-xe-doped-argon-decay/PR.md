@@ -62,7 +62,7 @@ dunevd_pdfastsim_pvs_ar_external.ScintTimeTool.SlowDecayTime: 502.23
 | same, re-digitised with the same noise* | **+5.7%** |
 | number of MARLEY PE | 9,791 → 9,815 (+0.25%) |
 
-\* Our Python copy of the digitizer and OpHit finder; it reproduces the stored OpHits of every event.
+\* The digitizer and the OpHit finder rerun standalone on the PE of both versions, with identical noise. This standalone run reproduces the stored OpHits of every event.
 
 Not tested: mixed events (the argon light changes the same way); `fhicl-dump` of the patched fcl.
 
