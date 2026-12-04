@@ -1,0 +1,109 @@
+diff --git a/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl b/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
+index 08aa820..2000416 100644
+--- a/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
++++ b/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
+@@ -24,6 +24,10 @@ xarapuca_ar_xe10ppm.InputTag:                "PDFastSimAr"
+ xarapuca_ar_xe10ppm.Correction:              0.65
+ xarapuca_ar_xe10ppm.LateLightCorrection:     0.31
+ xarapuca_ar_xe10ppm.LateLightBoundary:       10   # ns
++# Late light is counted from the first photon on the OpDet of the whole event ("Event", legacy)
++# or of the same track ("Track"). With pile-up, "Event" treats all light of every interaction
++# after the first one on an OpDet, prompt included, as late.
++xarapuca_ar_xe10ppm.LateLightReference:      "Event"
+ 
+ # Early light already disabled at PDFastSim stage
+ # Correct down by 0.7 to account for remaining Ar late light
+diff --git a/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc b/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc
+index 197123e..3ae8171 100644
+--- a/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc
++++ b/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc
+@@ -59,6 +59,8 @@
+ 
+ #include <vector>
+ #include <map>
++#include <string>
++#include <unordered_map>
+ #include <cmath>
+ #include <memory>
+ 
+@@ -82,6 +84,11 @@ namespace opdet {
+       fhicl::Atom<double>         Correction          { Name("Correction"),          Comment("Adjust the amount of total light. Kept seprate from QE for clarity."), 1};
+       fhicl::OptionalAtom<double> LateLightCorrection { Name("LateLightCorrection"), Comment("Adjust the amount of late light")};
+       fhicl::OptionalAtom<double> LateLightBoundary   { Name("LateLightBoundary"),   Comment("Boundary that defines late light (ns)") };
++      fhicl::Atom<std::string>    LateLightReference  { Name("LateLightReference"),
++                                                        Comment("Time that late light is counted from, on each OpDet: \"Event\" = first photon of the "
++                                                                "whole event (legacy; with pile-up every later interaction's light is late), "
++                                                                "\"Track\" = first photon of the same track"),
++                                                        "Event" };
+ 
+     };
+     using Parameters = art::EDProducer::Table<Config>;
+@@ -105,6 +112,7 @@ namespace opdet {
+     bool          fCorrectLateLight;    // Do we apply a late light correction?
+     double        fLateLightCorrection; // How much to correct the late light
+     double        fLateLightBoundary;   // What is the boundary which defines late light?
++    bool          fLateLightPerTrack;   // Is late light counted from each track's first photon (else the event's)?
+ 
+     // Random number engines
+     CLHEP::HepRandomEngine& fSIPMEngine;
+@@ -215,6 +223,14 @@ namespace opdet {
+         << "Leave both out to not adjust late light.\n";
+     }
+ 
++    std::string const lateLightReference = config().LateLightReference();
++    if (lateLightReference != "Event" && lateLightReference != "Track") {
++      throw art::Exception(art::errors::Configuration)
++        << "LateLightReference: \"" << lateLightReference << "\"\n"
++        << "Must be \"Event\" or \"Track\".\n";
++    }
++    fLateLightPerTrack = (lateLightReference == "Track");
++
+     if (fCorrectLateLight && fLateLightCorrection*tempQE > LarProp->ScintPreScale())
+     {
+       throw art::Exception(art::errors::Configuration)
+@@ -265,12 +281,24 @@ namespace opdet {
+     if (btr.timePDclockSDPsMap().size() == 0)
+       return;
+ 
+-    // Get the earliest time in the BTR
+-    double firstTime = btr.timePDclockSDPsMap()[0].first;
++    // Late light is light arriving more than fLateLightBoundary after a
++    // reference time on this OpDet. The BTR covers the whole event, so with
++    // pile-up the first photon of the event usually comes from an earlier
++    // interaction, and all light of the later ones, prompt included, counts
++    // as late. Per track, each track's light is counted from that track's
++    // first photon: tracks of one interaction start within ns of each other,
++    // and delayed processes (captures, decays) get their own reference.
++    double firstTime = 0.;
++    std::unordered_map<int, double> firstTimeOfTrack;
+     if (fCorrectLateLight) {
+-      for (auto time_sdps : btr.timePDclockSDPsMap()) {
+-        double time = btr.timePDclockSDPsMap()[0].first;
++      firstTime = btr.timePDclockSDPsMap()[0].first;
++      for (auto const& [time, sdps]: btr.timePDclockSDPsMap()) {
+         if (time < firstTime) firstTime = time;
++        if (!fLateLightPerTrack) continue;
++        for (auto const& sdp : sdps) {
++          auto const [it, inserted] = firstTimeOfTrack.try_emplace(sdp.trackID, time);
++          if (!inserted && time < it->second) it->second = time;
++        }
+       }
+     }
+ 
+@@ -278,13 +306,15 @@ namespace opdet {
+     for (auto const& [time, sdps]: btr.timePDclockSDPsMap()) {
+ 
+       double lateScale = 1.;
+-      if (fCorrectLateLight) {
++      if (fCorrectLateLight && !fLateLightPerTrack) {
+         if (time > firstTime + fLateLightBoundary)
+           lateScale = fLateLightCorrection;
+       }
+ 
+       // Loop through SDPs
+       for(auto const& sdp : sdps) {
++        if (fCorrectLateLight && fLateLightPerTrack)
++          lateScale = (time > firstTimeOfTrack.at(sdp.trackID) + fLateLightBoundary) ? fLateLightCorrection : 1.;
+ 
+         // Reduce true photons by QE, poisson-fluctuate
+         int nphot = fRandPoissPhot.fire(fQE * (double)sdp.numPhotons * lateScale);
