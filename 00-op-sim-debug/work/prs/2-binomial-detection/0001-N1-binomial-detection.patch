@@ -1,0 +1,96 @@
+diff --git a/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl b/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
+index 08aa820..f59001a 100644
+--- a/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
++++ b/duneopdet/OpticalDetector/SIPMOpSensorSim.fcl
+@@ -7,6 +7,7 @@ xarapuca_ar:
+   QuantumEfficiency: 0.030 # 3% X-ARAPUCA efficiency
+   DarkNoiseRate:     10.0 # Hz
+   CrossTalk:         0.20
++  BinomialQE:        true  # false = legacy: Poisson(QE*n) on top of PDFastSim's Poisson (PE variance too large)
+ }
+ 
+ xarapuca_ar_refl:                             @local::xarapuca_ar
+diff --git a/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc b/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc
+index 197123e..370df52 100644
+--- a/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc
++++ b/duneopdet/OpticalDetector/SIPMOpSensorSim_module.cc
+@@ -54,12 +54,14 @@
+ #include "CLHEP/Random/RandExponential.h"
+ #include "CLHEP/Random/RandFlat.h"
+ #include "CLHEP/Random/RandPoissonQ.h"
++#include "CLHEP/Random/RandBinomial.h"
+ 
+ // C++ includes
+ 
+ #include <vector>
+ #include <map>
+ #include <cmath>
++#include <algorithm>
+ #include <memory>
+ 
+ // ROOT includes
+@@ -80,6 +82,11 @@ namespace opdet {
+       fhicl::Atom<double>         DarkNoiseRate       { Name("DarkNoiseRate"),       Comment("Rate in Hz") };
+       fhicl::Atom<double>         CrossTalk           { Name("CrossTalk"),           Comment("Cross talk (1->2 PE) probability") };
+       fhicl::Atom<double>         Correction          { Name("Correction"),          Comment("Adjust the amount of total light. Kept seprate from QE for clarity."), 1};
++      fhicl::Atom<bool>           BinomialQE          { Name("BinomialQE"),
++                                                        Comment("Detect each photon of an SDP with probability QE (binomial). false reproduces the "
++                                                                "legacy Poisson(QE*n), which on top of PDFastSim's own Poisson draw inflates the PE "
++                                                                "variance and allows more PE than photons. Default true."),
++                                                        true };
+       fhicl::OptionalAtom<double> LateLightCorrection { Name("LateLightCorrection"), Comment("Adjust the amount of late light")};
+       fhicl::OptionalAtom<double> LateLightBoundary   { Name("LateLightBoundary"),   Comment("Boundary that defines late light (ns)") };
+ 
+@@ -102,6 +109,7 @@ namespace opdet {
+     double        fTimeEnd;             // Used for defining the dark noise range
+ 
+     // unused double        fCorrection;          // Correct light yield. Kept separate for clarity
++    bool          fBinomialQE;          // Is detection binomial per photon (else legacy: Poisson on the mean)?
+     bool          fCorrectLateLight;    // Do we apply a late light correction?
+     double        fLateLightCorrection; // How much to correct the late light
+     double        fLateLightBoundary;   // What is the boundary which defines late light?
+@@ -111,6 +119,7 @@ namespace opdet {
+     CLHEP::RandExponential  fRandExponential;
+     CLHEP::RandFlat         fRandFlat;
+     CLHEP::RandPoissonQ     fRandPoissPhot;
++    CLHEP::RandBinomial     fRandBinomPhot;
+   
+     // Produce waveform on one of the optical detectors
+     // These cannot be const due to the random number generators
+@@ -151,6 +160,7 @@ namespace opdet {
+     , fRandExponential(fSIPMEngine)
+     , fRandFlat(fSIPMEngine)
+     , fRandPoissPhot(fSIPMEngine)
++    , fRandBinomPhot(fSIPMEngine)
+   {
+ 
+     // This module produces (infrastructure piece)
+@@ -176,6 +186,7 @@ namespace opdet {
+     // Correct out the prescaling applied during simulation
+     auto const *LarProp = lar::providerFrom<detinfo::LArPropertiesService>();
+     fQE = tempQE / LarProp->ScintPreScale();
++    fBinomialQE = config().BinomialQE();
+ 
+     if (fQE > 1.0001 ) {
+       throw art::Exception(art::errors::Configuration)
+@@ -286,8 +297,18 @@ namespace opdet {
+       // Loop through SDPs
+       for(auto const& sdp : sdps) {
+ 
+-        // Reduce true photons by QE, poisson-fluctuate
+-        int nphot = fRandPoissPhot.fire(fQE * (double)sdp.numPhotons * lateScale);
++        // Reduce true photons by QE. sdp.numPhotons is already a Poisson draw
++        // (PDFastSim), so each photon is detected with probability QE; a second
++        // Poisson draw on the mean would give Var/mean of the PE = 1 instead of
++        // 1-QE at a fixed photon count (1+QE instead of 1 over events).
++        int nphot = 0;
++        if (fBinomialQE) {
++          double const p = std::min(1., fQE * lateScale);
++          if (sdp.numPhotons > 0)
++            nphot = static_cast<int>(fRandBinomPhot.fire(sdp.numPhotons, p));
++        }
++        else
++          nphot = fRandPoissPhot.fire(fQE * (double)sdp.numPhotons * lateScale);
+ 
+         // For each true photon detected
+         for(int truePh=0; truePh<nphot; ++truePh) {
