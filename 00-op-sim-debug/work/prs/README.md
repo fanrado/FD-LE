@@ -44,8 +44,7 @@ Each branch merged with each other branch and with each open PR:
 All six branches also merge together.
 
 - 5 N4 and #156: #156 reorders the `dunevd_pdfastsim_pvs_ar_external` block. We submit the version on `develop`
-  (`0001-N4-on-develop.patch`); if asked to resolve the conflict, see `5-xe-doped-argon-decay/CONFLICT.md`
-  (`0001-N4-after-PR156.patch` is the resolved version).
+  (`0001-N4-on-develop.patch`). If #156 is merged first: `5-xe-doped-argon-decay/CONFLICT.md`.
 - Every patch also applies to v10_26_00d05 (the release of the grid jobs, JOBSUB `submit_perbug.sh`).
 
 ## Making a branch
